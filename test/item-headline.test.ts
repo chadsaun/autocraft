@@ -40,6 +40,7 @@ const waits: Wait[] = [
   { kind: "github", ref: "budget:merge", since, detail: { what: "budget" } },
   { kind: "github", ref: "budget:merge", since, detail: { what: "mirror", reason: "computing", until } },
   { kind: "github", ref: "budget:merge", since, detail: { what: "mirror", reason: "The diff at abcdef1 could not be read: GitHub 502; it is read again" } },
+  { kind: "github", ref: "budget:merge", since, detail: { what: "mirror", reason: "The diff at abcdef1 could not be read: GitHub 502 (Bad Gateway); it is read again" } },
   { kind: "github", ref: "item:r#2", since, detail: { what: "ci-read", head, reason: "CI at abcdef1 is not read yet", until } },
   ...(["merge", "fork-runs", "close", undefined]).map((subject): Wait => ({ kind: "github", ref: "item:r#2", since, detail: { what: "refused", reason: "a rule", subject } } as Wait)),
   { kind: "github", ref: "item:up#3", since, detail: { what: "upstream", item: { repo: "up", number: 3 }, branch: "main", reason: "not yet" } },
@@ -93,11 +94,25 @@ const states = [
   stateSaid(row({ state: "merged" }), none), stateSaid(row({ state: "closed" }), none),
 ];
 
-/** The sentence's first clause without parenthesised details: what the headline must say. */
-const firstClause = (line: string): string => `${line.split(";")[0]!.replace(/\s*\([^()]*\)/g, "").trim().replace(/[.:,]+$/, "")}.`;
+/** The sentence's first clause without parenthesised details (nested included): what the headline must say. */
+function firstClause(line: string): string {
+  let cur = line.split(";")[0]!;
+  for (;;) {
+    const next = cur.replace(/\s*\([^()]*\)/g, "");
+    if (next === cur) break;
+    cur = next;
+  }
+  return `${cur.trim().replace(/[.:,]+$/, "")}.`;
+}
 
 test("every state's headline is its sentence's first clause without the details in parentheses", () => {
   for (const s of states) assert.equal(headline(s), firstClause(s.line), s.line);
+});
+
+test("nested parentheses in a reason or text are stripped whole from headlines", () => {
+  const held = stateSaid(row({ state: "working" }), { ...none, task: task("fix"), runner: "mira", held: "Waiting for mira's Task Runner (GitHub 502 (Bad Gateway))" });
+  assert.equal(headline(held), "Waiting for mira's Task Runner.");
+  assert.equal(headline(held), firstClause(held.line));
 });
 
 test("a changing count, runner or time leaves the headline as it is", () => {
